@@ -10,7 +10,7 @@ global/                    → ставится в ~/.claude (симлинкам
 ├── settings.json          права, хуки, статус-строка (мёржится с твоим settings.json)
 ├── statusline.py          модель │ папка │ ветка git(*) │ % контекста │ стоимость сессии
 ├── hooks/
-│   ├── guard-bash.py      блокирует rm -rf /, push --force, reset --hard, curl | sh ...
+│   ├── guard-bash.py      всегда спрашивает перед опасными командами и доступом к секретам
 │   └── notify.sh          уведомление на рабочий стол, когда Claude ждёт ответа / закончил
 ├── agents/                субагенты
 │   ├── code-reviewer      независимое ревью диффа (только чтение)
@@ -18,7 +18,7 @@ global/                    → ставится в ~/.claude (симлинкам
 │   ├── test-writer        тесты в стиле проекта + прогон
 │   └── security-auditor   аудит безопасности (только чтение)
 └── skills/                скиллы (вызываются /имя или сами по смыслу)
-    ├── commit             /commit — логичные коммиты в Conventional Commits
+    ├── commit             /commit — логичные коммиты в Conventional Commits + пуш
     ├── tdd                /tdd <задача> — red → green → refactor
     ├── plan               /plan <задача> — исследовать код и написать PLAN.md до кода
     └── handoff            /handoff — сохранить состояние сессии в HANDOFF.md
@@ -84,13 +84,26 @@ claude
 - Управление: `/mcp` внутри сессии (статус, авторизация, список инструментов), `claude mcp list`, `claude mcp remove <имя> -s user`.
 - Не ставь MCP «на всякий случай»: инструменты каждого сервера занимают контекст. Для GitHub достаточно `gh` CLI, для файлов и веба — встроенных инструментов.
 
+## Права доступа
+
+| Что | Поведение |
+|---|---|
+| Чтение: ls, cat, grep, find, git status/diff/log, gh pr/issue view ... | без вопросов |
+| `git add / commit / push`, создание веток | без вопросов, Claude решает сам |
+| Любые другие команды и правки файлов | спрашивает тебя (стандартное поведение) |
+| `push --force*`, `reset --hard`, `clean -f`, `branch -D`, `stash drop`, `rm -rf /~.`, `find -delete/-exec`, `curl \| sh` | всегда спрашивает с пометкой ⚠ — даже если в правах разрешено (хук) |
+| `.env`, `*.pem`, `*.key`, `~/.ssh`, `~/.aws` — через Read/Edit или любую shell-команду | спрашивает с пометкой 🔑; по правилам CLAUDE.md Claude вообще не лезет туда без твоей отдельной просьбы |
+
+Чтобы Claude прочитал секрет: прямо попроси («прочитай .env и проверь DATABASE_URL») и подтверди запрос 🔑.
+Режим без вопросов на одну сессию (только в песочнице/VM): `claude --dangerously-skip-permissions`.
+
 ## Как этим пользоваться эффективно
 
 **Рабочий цикл для задачи**
 1. Большая или рискованная задача → `/plan <что сделать>` (или `Shift+Tab` до plan mode). Проверь PLAN.md, поправь, скажи «го».
 2. Реализация → обычным текстом, или `/tdd <задача>`, если хочешь через тесты.
 3. Проверка → `попроси code-reviewer проверить изменения` или встроенный `/code-review`; для чистки — `/simplify`.
-4. `/commit` → коммиты. Пуш — только когда скажешь (на `git push` и `git commit` Claude всегда спросит).
+4. Коммиты и пуш Claude делает сам по ходу работы (или явно: `/commit`, `/commit без пуша`).
 
 **Субагенты** работают в своём контексте и возвращают только вывод — основной контекст не засоряется. Вызов просто словами: «используй debugger: падает `pytest tests/test_api.py`», «запусти security-auditor по src/auth». Список и создание своих — `/agents`.
 
@@ -118,6 +131,6 @@ claude
 - **Свой скилл**: `global/skills/<имя>/SKILL.md` с frontmatter `name` + `description` (по description Claude решает, когда его использовать; `disable-model-invocation: true` — только ручной вызов через `/имя`). `$ARGUMENTS` — текст после команды. После добавления — `./install.sh`.
 - **Свой агент**: `global/agents/<имя>.md` с frontmatter `name`, `description`, `tools`, `model`.
 - **Свой MCP для всех проектов**: допиши строку `add <имя> ...` в `mcp.sh`.
-- **Хук-защита**: добавь паттерн в `RULES` в `global/hooks/guard-bash.py`.
+- **Хук-защита**: добавь паттерн в `DANGER` (или в `SECRETS`) в `global/hooks/guard-bash.py`.
 
 Изменил → `git commit && git push` → на других машинах `git pull`.
