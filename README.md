@@ -26,6 +26,7 @@ project-template/          → копируется в проект команд
 ├── CLAUDE.md              шаблон описания проекта
 └── .claude/settings.json  общие для команды права проекта
 install.sh                 установщик
+mcp.sh                     MCP-серверы (вызывается из install.sh)
 ```
 
 Встроенное в Claude Code не дублируется: `/code-review`, `/simplify`, `/security-review`, `/init`, `/loop`, субагенты Explore и Plan уже есть из коробки.
@@ -40,10 +41,11 @@ git clone <URL-твоего-репозитория> ~/claude-preset
 cd ~/claude-preset && ./install.sh
 ```
 
-Нужны `git` и `python3`. Установщик:
+Нужны `git` и `python3` (для playwright MCP — ещё Node.js с `npx`). Установщик:
 - делает симлинки из `~/.claude` на файлы репозитория (твои собственные агенты/скиллы с другими именами не трогаются);
 - объединяет `settings.json`: списки — объединение, твои уже заданные значения (тема, модель и т.п.) сохраняются;
-- всё, что перезаписывает, кладёт в `~/.claude/backups/preset-<дата>/`.
+- всё, что перезаписывает, кладёт в `~/.claude/backups/preset-<дата>/`;
+- добавляет MCP-серверы (см. ниже).
 
 **Обновление** на всех машинах: `cd ~/claude-preset && git pull` (если менялся `settings.json` — ещё раз `./install.sh`).
 **Удаление**: `./install.sh --uninstall`.
@@ -67,6 +69,20 @@ claude
 | `<проект>/CLAUDE.md`, `<проект>/.claude/settings.json` | проект, вся команда | да |
 | `<проект>/CLAUDE.local.md`, `.claude/settings.local.json` | проект, только ты | нет |
 | `<проект>/.claude/agents/`, `.claude/skills/` | агенты/скиллы только этого проекта | да |
+
+## MCP
+
+| Сервер | Что даёт | Как вызвать |
+|---|---|---|
+| **context7** | свежая документация любых библиотек/фреймворков — меньше кода под устаревший API | само по правилу в CLAUDE.md, или «use context7» в запросе |
+| **playwright** | реальный браузер: открыть страницу, кликать, заполнять формы, скриншоты, проверить свой фронт | «открой localhost:3000 через playwright и проверь форму логина» |
+
+- Ставятся в user scope (для всех проектов) через `./mcp.sh` (его же вызывает `install.sh`; отдельно — `./install.sh --mcp`). Playwright пропускается, если нет `npx`.
+- Ключ context7 не обязателен; для больших лимитов: `CONTEXT7_API_KEY=... ./mcp.sh` (ключ хранится только локально в `~/.claude.json`, в репозиторий не попадает).
+- Коннекторы claude.ai (Gmail, Drive, Slack, Notion, Linear, Figma...) подтягиваются из аккаунта автоматически после логина — в пресет их класть не нужно. Авторизовать нужные: `/mcp` → выбрать сервер.
+- MCP только для одного проекта: `claude mcp add -s project <имя> ...` — создаст `.mcp.json` в корне, его коммитят, и у всей команды будет этот сервер.
+- Управление: `/mcp` внутри сессии (статус, авторизация, список инструментов), `claude mcp list`, `claude mcp remove <имя> -s user`.
+- Не ставь MCP «на всякий случай»: инструменты каждого сервера занимают контекст. Для GitHub достаточно `gh` CLI, для файлов и веба — встроенных инструментов.
 
 ## Как этим пользоваться эффективно
 
@@ -101,6 +117,7 @@ claude
 - **Права**: `global/settings.json` → `permissions.allow` / `ask` / `deny`. Правило `Bash(npm test:*)` разрешает команду с любыми аргументами.
 - **Свой скилл**: `global/skills/<имя>/SKILL.md` с frontmatter `name` + `description` (по description Claude решает, когда его использовать; `disable-model-invocation: true` — только ручной вызов через `/имя`). `$ARGUMENTS` — текст после команды. После добавления — `./install.sh`.
 - **Свой агент**: `global/agents/<имя>.md` с frontmatter `name`, `description`, `tools`, `model`.
+- **Свой MCP для всех проектов**: допиши строку `add <имя> ...` в `mcp.sh`.
 - **Хук-защита**: добавь паттерн в `RULES` в `global/hooks/guard-bash.py`.
 
 Изменил → `git commit && git push` → на других машинах `git pull`.

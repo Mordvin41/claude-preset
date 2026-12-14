@@ -2,6 +2,7 @@
 # Claude Code preset installer.
 #   ./install.sh                 — install the global preset into ~/.claude (symlinks + settings merge)
 #   ./install.sh --project [dir] — add CLAUDE.md + .claude/ template to a project (default: current dir)
+#   ./install.sh --mcp           — only (re)add MCP servers (see mcp.sh)
 #   ./install.sh --uninstall     — remove symlinks created by this preset
 set -euo pipefail
 
@@ -77,6 +78,7 @@ install_global() {
   while read -r src dst; do link "$src" "$dst"; done < <(each_item)
   chmod +x "$SRC"/hooks/* "$SRC"/statusline.py
   merge_settings
+  bash "$REPO/mcp.sh"
   say "Готово. Пресет установлен в $DEST (обновление: cd $REPO && git pull)"
 }
 
@@ -104,7 +106,8 @@ install_project() {
 
 case "${1:-}" in
   --project)   install_project "${2:-}" ;;
+  --mcp)       bash "$REPO/mcp.sh" ;;
   --uninstall) uninstall_global ;;
   ""|--global) install_global ;;
-  *) sed -n '2,5p' "$0"; exit 1 ;;
+  *) sed -n '2,6p' "$0"; exit 1 ;;
 esac
