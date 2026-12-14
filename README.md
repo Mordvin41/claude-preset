@@ -37,7 +37,8 @@ mcp.sh                     MCP-серверы (вызывается из install
 # 1. Claude Code (если ещё нет)
 curl -fsSL https://claude.ai/install.sh | bash     # или: npm i -g @anthropic-ai/claude-code
 # 2. Пресет
-git clone <URL-твоего-репозитория> ~/claude-preset
+gh auth login                                       # репозиторий приватный
+gh repo clone Mordvin41/claude-preset ~/claude-preset
 cd ~/claude-preset && ./install.sh
 ```
 
