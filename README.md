@@ -8,7 +8,7 @@
 global/                    → ставится в ~/.claude (симлинками, обновляется через git pull)
 ├── CLAUDE.md              глобальные правила поведения Claude во всех проектах
 ├── settings.json          права, хуки, статус-строка (мёржится с твоим settings.json)
-├── statusline.py          модель │ папка │ ветка git(*) │ % контекста │ стоимость сессии
+├── statusline.py          две строки: проект, модель, effort, стоимость │ лимиты 5h/7d, токены за неделю
 ├── hooks/
 │   ├── guard-bash.py      всегда спрашивает перед опасными командами и доступом к секретам
 │   └── notify.sh          уведомление на рабочий стол, когда Claude ждёт ответа / закончил
@@ -47,6 +47,15 @@ cd ~/claude-preset && ./install.sh
 - объединяет `settings.json`: списки — объединение, твои уже заданные значения (тема, модель и т.п.) сохраняются;
 - всё, что перезаписывает, кладёт в `~/.claude/backups/preset-<дата>/`;
 - добавляет MCP-серверы (см. ниже).
+
+**Иконки статус-строки** требуют Nerd Font (вариант Mono — иначе иконки обрезаются). Linux:
+
+```bash
+mkdir -p ~/.local/share/fonts
+curl -fsSL https://github.com/ryanoasis/nerd-fonts/releases/latest/download/FiraCode.tar.xz \
+  | tar -xJ -C ~/.local/share/fonts --wildcards 'FiraCodeNerdFontMono-*'
+fc-cache -f
+```
 
 **Обновление** на всех машинах: `cd ~/claude-preset && git pull` (если менялся `settings.json` — ещё раз `./install.sh`).
 **Удаление**: `./install.sh --uninstall`.
@@ -108,7 +117,7 @@ claude
 
 **Субагенты** работают в своём контексте и возвращают только вывод — основной контекст не засоряется. Вызов просто словами: «используй debugger: падает `pytest tests/test_api.py`», «запусти security-auditor по src/auth». Список и создание своих — `/agents`.
 
-**Контекст** — главный ресурс. Следи за `ctx %` в статус-строке:
+**Контекст** — главный ресурс. `ctx %` появляется в статус-строке с 60% (раньше — `/context`):
 - новая несвязанная задача → `/clear`;
 - длинная сессия → `/compact` (можно с указанием: `/compact оставь только решения по API`);
 - ctx > 70% или конец дня → `/handoff`, затем `/clear` и «продолжи по HANDOFF.md».
