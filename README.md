@@ -1,14 +1,37 @@
+<div align="center">
+
 # Claude Code preset
 
-Личный пресет настроек Claude Code: глобальные правила, права доступа, хуки-защита, статус-строка, субагенты и скиллы. Ставится одной командой на любую машину (Linux / macOS / WSL).
+**Личный пресет Claude Code: правила, права, хуки-защита, статус-строка, субагенты, скиллы и MCP.**<br>
+Одна команда — и любая машина настроена одинаково.
+
+![Claude Code](https://img.shields.io/badge/Claude_Code-preset-D97757?style=flat-square)
+![Platform](https://img.shields.io/badge/Linux_·_macOS_·_WSL-4c566a?style=flat-square)
+![Python](https://img.shields.io/badge/Python-3-3776AB?style=flat-square&logo=python&logoColor=white)
+![Bash](https://img.shields.io/badge/Bash-4EAA25?style=flat-square&logo=gnubash&logoColor=white)
+
+<img src="docs/statusline.png" alt="Статус-строка: проект, ветка, модель, контекст, лимиты и токены за неделю" width="760">
+
+[Установка](#установка-на-новую-машину) ·
+[Что внутри](#что-внутри) ·
+[Статус-строка](#статус-строка) ·
+[Проект](#подключение-к-проекту) ·
+[MCP](#mcp) ·
+[Права](#права-доступа) ·
+[Как пользоваться](#как-этим-пользоваться-эффективно) ·
+[Под себя](#настройка-под-себя)
+
+</div>
+
+---
 
 ## Что внутри
 
 ```
 global/                    → ставится в ~/.claude (симлинками, обновляется через git pull)
 ├── CLAUDE.md              глобальные правила поведения Claude во всех проектах
-├── settings.json          права, хуки, статус-строка, advisor Fable 5.2 (мёржится с твоим settings.json)
-├── statusline.py          две строки: проект, модель, effort, % контекста │ лимиты 5h/7d, токены за неделю
+├── settings.json          права, хуки, статус-строка, advisor Opus 5.5 (мёржится с твоим settings.json)
+├── statusline.py          статус-строка: ветка, модель, контекст, лимиты (см. ниже)
 ├── hooks/
 │   ├── guard-bash.py      всегда спрашивает перед опасными командами и доступом к секретам
 │   └── notify.sh          уведомление на рабочий стол, когда Claude ждёт ответа / закончил
@@ -27,9 +50,11 @@ project-template/          → копируется в проект команд
 └── .claude/settings.json  общие для команды права проекта
 install.sh                 установщик
 mcp.sh                     MCP-серверы (вызывается из install.sh)
+docs/                      картинка для README
 ```
 
-Встроенное в Claude Code не дублируется: `/code-review`, `/simplify`, `/security-review`, `/init`, `/loop`, субагенты Explore и Plan уже есть из коробки.
+> [!NOTE]
+> Встроенное в Claude Code не дублируется: `/code-review`, `/simplify`, `/security-review`, `/init`, `/loop`, субагенты Explore и Plan уже есть из коробки.
 
 ## Установка на новую машину
 
@@ -50,6 +75,22 @@ cd ~/claude-preset && ./install.sh
 
 **Обновление** на всех машинах: `cd ~/claude-preset && git pull` (если менялся `settings.json` — ещё раз `./install.sh`).
 **Удаление**: `./install.sh --uninstall`.
+
+## Статус-строка
+
+Обычный цветной текст, специальные шрифты не нужны.
+
+| Блок | Что показывает |
+|---|---|
+| `MY-PROJECT` | папка проекта |
+| `main*` | активная ветка git; `*` — есть незакоммиченные изменения; без ветки (detached HEAD) — хеш коммита |
+| `Opus 5.5 ●●●○○ high` | модель и уровень effort |
+| `ctx 34%` | заполненность контекста |
+| `5h ━━━ 42% · 2h51m` | пятичасовой лимит и время до сброса |
+| `7d ━━━ 18% · 4d6h` | недельный лимит и время до сброса |
+| `1.2M this week` | токены input + output без кэша на этой машине с начала недельного лимита |
+
+Проценты зелёные, с 60% — жёлтые, с 80% — красные. Лимиты есть только у подписки и появляются после первого ответа. В узком окне сначала сжимаются полоски, затем скрываются крайние правые блоки.
 
 ## Подключение к проекту
 
@@ -95,8 +136,11 @@ claude
 | `push --force*`, `reset --hard`, `clean -f`, `branch -D`, `stash drop`, `rm -rf /~.`, `find -delete/-exec`, `curl \| sh` | всегда спрашивает с пометкой ⚠ — даже если в правах разрешено (хук) |
 | `.env`, `*.pem`, `*.key`, `~/.ssh`, `~/.aws` — через Read/Edit или любую shell-команду | спрашивает с пометкой 🔑; по правилам CLAUDE.md Claude вообще не лезет туда без твоей отдельной просьбы |
 
-Чтобы Claude прочитал секрет: прямо попроси («прочитай .env и проверь DATABASE_URL») и подтверди запрос 🔑.
-Режим без вопросов на одну сессию (только в песочнице/VM): `claude --dangerously-skip-permissions`.
+> [!TIP]
+> Чтобы Claude прочитал секрет: прямо попроси («прочитай .env и проверь DATABASE_URL») и подтверди запрос 🔑.
+
+> [!WARNING]
+> Режим без вопросов на одну сессию — только в песочнице/VM: `claude --dangerously-skip-permissions`.
 
 ## Как этим пользоваться эффективно
 
@@ -128,6 +172,7 @@ claude
 ## Настройка под себя
 
 - **Правила**: `global/CLAUDE.md` (например, язык ответов). Держи его коротким — каждая строка тратит контекст в каждой сессии.
+- **Advisor**: `global/settings.json` → `advisorModel`. Уже выбранный на машине advisor установщик не меняет — там `/advisor`.
 - **Права**: `global/settings.json` → `permissions.allow` / `ask` / `deny`. Правило `Bash(npm test:*)` разрешает команду с любыми аргументами.
 - **Свой скилл**: `global/skills/<имя>/SKILL.md` с frontmatter `name` + `description` (по description Claude решает, когда его использовать; `disable-model-invocation: true` — только ручной вызов через `/имя`). `$ARGUMENTS` — текст после команды. После добавления — `./install.sh`.
 - **Свой агент**: `global/agents/<имя>.md` с frontmatter `name`, `description`, `tools`, `model`.
