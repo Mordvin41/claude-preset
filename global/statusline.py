@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Two-row status line: plain text and colors, no special fonts.
 
-Row 1: project | model + effort | context %
+Row 1: project | git branch (* = uncommitted changes) | model + effort | context %
 Row 2: 5h limit | 7d limit | tokens used this week
 """
-import glob, json, os, re, sys, time
+import glob, json, os, re, subprocess, sys, time
 from datetime import datetime
 
 DAY = 86400
@@ -14,11 +14,13 @@ CACHE = os.path.join(CONFIG_DIR, "cache", "statusline-tokens.json")
 
 # SGR codes; 256-color values look the same in every terminal theme
 PLAIN, BOLD, DIM, TRACK = "0", "1", "38;5;246", "38;5;239"
-RED, GREEN, YELLOW, BLUE, MAGENTA = "38;5;203", "38;5;114", "38;5;221", "38;5;75", "38;5;176"
+RED, GREEN, YELLOW, BLUE, MAGENTA, CYAN = \
+    "38;5;203", "38;5;114", "38;5;221", "38;5;75", "38;5;176", "38;5;80"
 SEPARATOR = "  │  "
 
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 BAR_WIDTH = 10
+BRANCH_WIDTH = 30
 
 
 def is_num(v): return isinstance(v, (int, float)) and not isinstance(v, bool)
@@ -144,11 +146,34 @@ def human(n):
     return str(n)
 
 
+def git(cwd, *args):
+    try:
+        return subprocess.run(["git", "--no-optional-locks", "-C", cwd, *args],
+                              capture_output=True, text=True, timeout=1).stdout.strip()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ""
+
+
+def branch_part(cwd):
+    # a detached HEAD has no branch name, show the commit instead
+    name = git(cwd, "branch", "--show-current") or git(cwd, "rev-parse", "--short", "HEAD")
+    if not name:
+        return None
+    if len(name) > BRANCH_WIDTH:
+        name = name[:BRANCH_WIDTH - 1] + "…"
+    dirty = git(cwd, "status", "--porcelain")
+    return [(name, CYAN), ("*" if dirty else "", YELLOW)]
+
+
 def top_row(d):
     ws = d.get("workspace") or {}
     path = ws.get("project_dir") or ws.get("current_dir") or d.get("cwd") or os.getcwd()
     name = (os.path.basename(path.rstrip("/")) or path).upper()
     row = [[(name, BOLD)]]
+
+    branch = branch_part(ws.get("current_dir") or path)
+    if branch:
+        row.append(branch)
 
     model = [(model_name(d.get("model") or {}), MAGENTA)]
     effort = (d.get("effort") or {}).get("level")
