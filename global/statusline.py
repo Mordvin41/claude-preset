@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Two-row powerline status line (icons need a Nerd Font).
+"""Two-row status line: plain text and colors, no special fonts.
 
-Row 1: project > model + effort > session cost (> context %, once it gets high)
-Row 2: 5h limit > 7d limit > tokens used this week
+Row 1: project | model + effort | context %
+Row 2: 5h limit | 7d limit | tokens used this week
 """
 import glob, json, os, re, sys, time
 from datetime import datetime
@@ -12,48 +12,26 @@ WEEK = 7 * DAY
 CONFIG_DIR = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
 CACHE = os.path.join(CONFIG_DIR, "cache", "statusline-tokens.json")
 
-CAP_L, CAP_R, ARROW = "", "", ""
-ROCKET, BRAIN, HOURGLASS = "", "", ""
-CALENDAR, RESET, FIRE = "", "", ""
-
-INK = (28, 28, 28)
-WHITE, GREY, GREEN = (238, 238, 238), (168, 168, 168), (135, 215, 135)
-YELLOW, BLUE, BLACK, RED = (255, 215, 95), (95, 175, 255), (0, 0, 0), (255, 110, 100)
-YELLOW_TRACK, BLUE_TRACK, GREY_TRACK = (255, 240, 180), (175, 215, 255), (200, 200, 200)
-ORANGE, SOFT = (255, 95, 0), (190, 190, 190)
+# SGR codes; 256-color values look the same in every terminal theme
+PLAIN, BOLD, DIM, TRACK = "0", "1", "38;5;246", "38;5;239"
+RED, GREEN, YELLOW, BLUE, MAGENTA = "38;5;203", "38;5;114", "38;5;221", "38;5;75", "38;5;176"
+SEPARATOR = "  │  "
 
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 BAR_WIDTH = 10
 
 
-def fg(c): return "\033[38;2;%d;%d;%dm" % c
-def bg(c): return "\033[48;2;%d;%d;%dm" % c
-
-
 def is_num(v): return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def segment(color, *spans):
-    """spans: (text, text color, bold)"""
-    return color, spans
+def width(row):
+    return sum(len(text) for part in row for text, _ in part) + len(SEPARATOR) * (len(row) - 1)
 
 
-def width(segments):
-    return 1 + sum(3 + sum(len(s[0]) for s in spans) for _, spans in segments)
-
-
-def render(segments):
-    out = fg(segments[0][0]) + CAP_L
-    for i, (color, spans) in enumerate(segments):
-        out += bg(color) + " "
-        for text, ink, bold in spans:
-            out += fg(ink) + ("\033[1m" if bold else "") + text + "\033[22m"
-        out += " "
-        if i + 1 < len(segments):
-            out += fg(color) + bg(segments[i + 1][0]) + ARROW
-        else:
-            out += "\033[0m" + fg(color) + CAP_R + "\033[0m"
-    return out
+def render(row):
+    """row: list of parts; part: list of (text, SGR code)"""
+    parts = ["".join(f"\033[{code}m{text}\033[0m" for text, code in part) for part in row]
+    return f"\033[{TRACK}m{SEPARATOR}\033[0m".join(parts)
 
 
 def model_name(model):
@@ -70,18 +48,23 @@ def countdown(resets_at):
     return f"{d}d{h}h" if d else f"{h}h{m:02d}m" if h else f"{m}m"
 
 
-def limit_segment(limit, icon, label, color, track, bar):
+def level_color(pct, normal):
+    return RED if pct >= 80 else YELLOW if pct >= 60 else normal
+
+
+def limit_part(limit, label, bar):
     pct = limit.get("used_percentage")
     if not is_num(pct):
         return None
-    spans = [(f"{icon} {label} ", INK, False)]
+    color = level_color(pct, GREEN)
+    part = [(f"{label} ", BOLD)]
     if bar:
         filled = min(bar, round(bar * pct / 100))
-        spans += [("━" * filled, INK, False), ("━" * (bar - filled), track, False), (" ", INK, False)]
-    spans.append((f"{pct:.0f}%", INK, True))
+        part += [("━" * filled, color), ("━" * (bar - filled), TRACK), (" ", PLAIN)]
+    part.append((f"{pct:.0f}%", color))
     if is_num(limit.get("resets_at")):
-        spans.append((f" {RESET} {countdown(limit['resets_at'])}", INK, False))
-    return segment(color, *spans)
+        part.append((f" · {countdown(limit['resets_at'])}", DIM))
+    return part
 
 
 def week_tokens(week_resets_at):
@@ -165,34 +148,29 @@ def top_row(d):
     ws = d.get("workspace") or {}
     path = ws.get("project_dir") or ws.get("current_dir") or d.get("cwd") or os.getcwd()
     name = (os.path.basename(path.rstrip("/")) or path).upper()
-    row = [segment(WHITE, (f"{ROCKET} {name}", INK, True))]
+    row = [[(name, BOLD)]]
 
-    model = [(f"{BRAIN} {model_name(d.get('model') or {})}", INK, False)]
+    model = [(model_name(d.get("model") or {}), MAGENTA)]
     effort = (d.get("effort") or {}).get("level")
     if effort in EFFORTS:
         n = EFFORTS.index(effort) + 1
-        model += [("  " + "●" * n, INK, False), ("●" * (5 - n), GREY_TRACK, False),
-                  (f" {effort}", INK, False)]
-    row.append(segment(GREY, *model))
-
-    cost = (d.get("cost") or {}).get("total_cost_usd")
-    row.append(segment(GREEN, ("$ ", INK, True), (f"{cost if is_num(cost) else 0:.2f}", INK, False)))
+        model += [(" " + "●" * n, MAGENTA), ("●" * (len(EFFORTS) - n), TRACK), (f" {effort}", PLAIN)]
+    row.append(model)
 
     ctx = (d.get("context_window") or {}).get("used_percentage")
-    if is_num(ctx) and ctx >= 60:
-        row.append(segment(RED if ctx >= 80 else YELLOW, (f"ctx {ctx:.0f}%", INK, True)))
+    if is_num(ctx):
+        row.append([("ctx ", BOLD), (f"{ctx:.0f}%", level_color(ctx, GREEN))])
     return row
 
 
 def bottom_row(d, tokens, bar):
     limits = d.get("rate_limits") or {}
     row = [
-        limit_segment(limits.get("five_hour") or {}, HOURGLASS, "5h", YELLOW, YELLOW_TRACK, bar),
-        limit_segment(limits.get("seven_day") or {}, CALENDAR, "7d", BLUE, BLUE_TRACK, bar),
-        segment(BLACK, (f"{FIRE} ", ORANGE, False), (human(tokens), WHITE, True),
-                (" this week", SOFT, False)),
+        limit_part(limits.get("five_hour") or {}, "5h", bar),
+        limit_part(limits.get("seven_day") or {}, "7d", bar),
+        [(human(tokens), BLUE), (" this week", DIM)],
     ]
-    return [s for s in row if s]
+    return [part for part in row if part]
 
 
 def fit(row, limit):
