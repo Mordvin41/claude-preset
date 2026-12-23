@@ -3,6 +3,8 @@
 
 Row 1: project | git branch (* = uncommitted changes) | model + effort | context %
 Row 2: 5h limit | 7d limit | tokens used this week
+
+In a narrow window the rows get more compact, then wrap; no block is dropped.
 """
 import glob, json, os, re, subprocess, sys, time
 from datetime import datetime
@@ -16,24 +18,42 @@ CACHE = os.path.join(CONFIG_DIR, "cache", "statusline-tokens.json")
 PLAIN, BOLD, DIM, TRACK = "0", "1", "38;5;246", "38;5;239"
 RED, GREEN, YELLOW, BLUE, MAGENTA, CYAN = \
     "38;5;203", "38;5;114", "38;5;221", "38;5;75", "38;5;176", "38;5;80"
-SEPARATOR = "  │  "
+WIDE, NARROW = "  │  ", " │ "
 
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 BAR_WIDTH = 10
-BRANCH_WIDTH = 30
+BRANCH_WIDTH, BRANCH_MIN = 30, 12
+NAME_MIN = 12
 
 
 def is_num(v): return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def width(row):
-    return sum(len(text) for part in row for text, _ in part) + len(SEPARATOR) * (len(row) - 1)
+def clip(text, limit):
+    return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
-def render(row):
+def width(row, sep):
+    return sum(len(text) for part in row for text, _ in part) + len(sep) * (len(row) - 1)
+
+
+def render(row, sep):
     """row: list of parts; part: list of (text, SGR code)"""
     parts = ["".join(f"\033[{code}m{text}\033[0m" for text, code in part) for part in row]
-    return f"\033[{TRACK}m{SEPARATOR}\033[0m".join(parts)
+    return f"\033[{TRACK}m{sep}\033[0m".join(parts)
+
+
+def fit(layouts, limit):
+    """Render the first (row, separator) that fits, or wrap the last, most compact one."""
+    for row, sep in layouts:
+        if width(row, sep) <= limit:
+            return render(row, sep)
+    lines = [[]]
+    for part in row:
+        if lines[-1] and width(lines[-1] + [part], sep) > limit:
+            lines.append([])
+        lines[-1].append(part)
+    return "\n".join(render(line, sep) for line in lines)
 
 
 def model_name(model):
@@ -154,54 +174,61 @@ def git(cwd, *args):
         return ""
 
 
-def branch_part(cwd):
+def git_branch(cwd):
     # a detached HEAD has no branch name, show the commit instead
     name = git(cwd, "branch", "--show-current") or git(cwd, "rev-parse", "--short", "HEAD")
-    if not name:
-        return None
-    if len(name) > BRANCH_WIDTH:
-        name = name[:BRANCH_WIDTH - 1] + "…"
-    dirty = git(cwd, "status", "--porcelain")
-    return [(name, CYAN), ("*" if dirty else "", YELLOW)]
+    return name, bool(name and git(cwd, "status", "--porcelain"))
 
 
-def top_row(d):
+def top_layouts(d):
     ws = d.get("workspace") or {}
     path = ws.get("project_dir") or ws.get("current_dir") or d.get("cwd") or os.getcwd()
     name = (os.path.basename(path.rstrip("/")) or path).upper()
-    row = [[(name, BOLD)]]
-
-    branch = branch_part(ws.get("current_dir") or path)
-    if branch:
-        row.append(branch)
-
-    model = [(model_name(d.get("model") or {}), MAGENTA)]
+    branch, dirty = git_branch(ws.get("current_dir") or path)
+    model = model_name(d.get("model") or {})
     effort = (d.get("effort") or {}).get("level")
-    if effort in EFFORTS:
-        n = EFFORTS.index(effort) + 1
-        model += [(" " + "●" * n, MAGENTA), ("●" * (len(EFFORTS) - n), TRACK), (f" {effort}", PLAIN)]
-    row.append(model)
-
     ctx = (d.get("context_window") or {}).get("used_percentage")
-    if is_num(ctx):
-        row.append([("ctx ", BOLD), (f"{ctx:.0f}%", level_color(ctx, GREEN))])
-    return row
+
+    def row(branch_width=BRANCH_WIDTH, dots=True, word=True, name_width=len(name)):
+        parts = [[(clip(name, name_width), BOLD)]]
+        if branch:
+            parts.append([(clip(branch, branch_width), CYAN), ("*" if dirty else "", YELLOW)])
+        part = [(model, MAGENTA)]
+        if effort in EFFORTS:
+            n = EFFORTS.index(effort) + 1
+            if dots:
+                part += [(" " + "●" * n, MAGENTA), ("●" * (len(EFFORTS) - n), TRACK)]
+            if word:
+                part.append((f" {effort}", PLAIN))
+        parts.append(part)
+        if is_num(ctx):
+            parts.append([("ctx ", BOLD), (f"{ctx:.0f}%", level_color(ctx, GREEN))])
+        return parts
+
+    yield row(), WIDE
+    yield row(), NARROW
+    for branch_width in range(BRANCH_WIDTH, BRANCH_MIN - 1, -1):
+        yield row(branch_width, dots=False), NARROW
+    yield row(BRANCH_MIN, dots=False, word=False), NARROW
+    yield row(BRANCH_MIN, dots=False, word=False, name_width=NAME_MIN), NARROW
 
 
-def bottom_row(d, tokens, bar):
+def bottom_layouts(d, tokens):
     limits = d.get("rate_limits") or {}
-    row = [
-        limit_part(limits.get("five_hour") or {}, "5h", bar),
-        limit_part(limits.get("seven_day") or {}, "7d", bar),
-        [(human(tokens), BLUE), (" this week", DIM)],
-    ]
-    return [part for part in row if part]
 
+    def row(bar, unit=" this week"):
+        parts = [
+            limit_part(limits.get("five_hour") or {}, "5h", bar),
+            limit_part(limits.get("seven_day") or {}, "7d", bar),
+            [(human(tokens), BLUE), (unit, DIM)],
+        ]
+        return [part for part in parts if part]
 
-def fit(row, limit):
-    while len(row) > 1 and width(row) > limit:
-        row = row[:-1]
-    return row
+    for bar in range(BAR_WIDTH, 2, -1):
+        yield row(bar), WIDE
+    yield row(3), NARROW
+    yield row(0), NARROW
+    yield row(0, "/wk"), NARROW
 
 
 def main():
@@ -215,14 +242,11 @@ def main():
     except (KeyError, ValueError):
         limit = 116
 
-    print(render(fit(top_row(d), limit)), flush=True)
+    print(fit(top_layouts(d), limit), flush=True)
 
     week = (d.get("rate_limits") or {}).get("seven_day") or {}
     tokens = week_tokens(week.get("resets_at"))
-    bar = BAR_WIDTH
-    while bar and width(bottom_row(d, tokens, bar)) > limit:
-        bar -= 1
-    print(render(fit(bottom_row(d, tokens, bar), limit)))
+    print(fit(bottom_layouts(d, tokens), limit))
 
 
 main()
