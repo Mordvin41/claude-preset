@@ -2,181 +2,203 @@
 
 # Claude Code preset
 
-**Личный пресет Claude Code: правила, права, хуки-защита, статус-строка, субагенты, скиллы и MCP.**<br>
-Одна команда — и любая машина настроена одинаково.
+**A personal Claude Code preset: rules, permissions, guard hooks, status line, subagents, skills and MCP.**<br>
+One command, and every machine is set up the same way.
+
+**English** · [Русский](README.ru.md)
 
 ![Claude Code](https://img.shields.io/badge/Claude_Code-preset-D97757?style=flat-square)
+[![Release](https://img.shields.io/github/v/release/Mordvin41/claude-preset?style=flat-square&color=88c0d0)](https://github.com/Mordvin41/claude-preset/releases)
 ![Platform](https://img.shields.io/badge/Linux_·_macOS_·_WSL-4c566a?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Bash](https://img.shields.io/badge/Bash-4EAA25?style=flat-square&logo=gnubash&logoColor=white)
+[![License](https://img.shields.io/badge/license-works_on_my_machine,_bro-b48ead?style=flat-square)](LICENSE)
 
-<img src="docs/statusline.png" alt="Статус-строка: проект, ветка, модель, контекст, лимиты и токены за неделю" width="760">
+<img src="docs/statusline.png" alt="Status line: project, branch, model, context, limits and weekly tokens" width="760">
 
-[Установка](#установка-на-новую-машину) ·
-[Что внутри](#что-внутри) ·
-[Статус-строка](#статус-строка) ·
-[Проект](#подключение-к-проекту) ·
+[Install](#install) ·
+[What's inside](#whats-inside) ·
+[Status line](#status-line) ·
+[Projects](#add-to-a-project) ·
 [MCP](#mcp) ·
-[Права](#права-доступа) ·
-[Как пользоваться](#как-этим-пользоваться-эффективно) ·
-[Под себя](#настройка-под-себя)
+[Permissions](#permissions) ·
+[Tips](#getting-the-most-out-of-it) ·
+[Customize](#customize)
 
 </div>
 
 ---
 
-## Что внутри
+> [!IMPORTANT]
+> This is a real personal setup, so check two things before installing:
+> - **Claude replies in Russian and commits and pushes on its own.** Both rules live in `global/CLAUDE.md`; change them if that is not what you want.
+> - **Some commands run without asking**, including `git push`, `cat` and `WebFetch`. See [Permissions](#permissions).
+>
+> Installer, hook and notification messages are in Russian too.
+
+## What's inside
 
 ```
-global/                    → ставится в ~/.claude (симлинками, обновляется через git pull)
-├── CLAUDE.md              глобальные правила поведения Claude во всех проектах
-├── settings.json          права, хуки, статус-строка, advisor Opus 5.5 (мёржится с твоим settings.json)
-├── statusline.py          статус-строка: ветка, модель, контекст, лимиты (см. ниже)
+global/                    → installed into ~/.claude (symlinks, updated with git pull)
+├── CLAUDE.md              global rules for Claude in every project
+├── settings.json          permissions, hooks, status line, Opus 5.5 advisor (merged into yours)
+├── statusline.py          status line: branch, model, context, limits (see below)
 ├── hooks/
-│   ├── guard-bash.py      всегда спрашивает перед опасными командами и доступом к секретам
-│   └── notify.sh          уведомление на рабочий стол, когда Claude ждёт ответа / закончил
-├── agents/                субагенты
-│   ├── code-reviewer      независимое ревью диффа (только чтение)
-│   ├── debugger           поиск первопричины: воспроизвести → гипотезы → фикс → проверка
-│   ├── test-writer        тесты в стиле проекта + прогон
-│   └── security-auditor   аудит безопасности (только чтение)
-└── skills/                скиллы (вызываются /имя или сами по смыслу)
-    ├── commit             /commit — логичные коммиты в Conventional Commits + пуш
-    ├── tdd                /tdd <задача> — red → green → refactor
-    ├── plan               /plan <задача> — исследовать код и написать PLAN.md до кода
-    └── handoff            /handoff — сохранить состояние сессии в HANDOFF.md
-project-template/          → копируется в проект командой ./install.sh --project
-├── CLAUDE.md              шаблон описания проекта
-└── .claude/settings.json  общие для команды права проекта
-install.sh                 установщик
-mcp.sh                     MCP-серверы (вызывается из install.sh)
-docs/                      картинка для README
+│   ├── guard-bash.py      asks before known dangerous commands and access to secrets
+│   └── notify.sh          desktop notification when Claude needs you or is done
+├── agents/                subagents
+│   ├── code-reviewer      independent diff review (read-only)
+│   ├── debugger           root cause: reproduce → hypotheses → fix → verify
+│   ├── test-writer        tests in the project's style, written and run
+│   └── security-auditor   security audit (read-only)
+└── skills/                skills (call with /name, or Claude picks them by meaning)
+    ├── commit             /commit: logical Conventional Commits + push
+    ├── tdd                /tdd <task>: red → green → refactor
+    ├── plan               /plan <task>: study the code and write PLAN.md first
+    └── handoff            /handoff: save the session state to HANDOFF.md
+project-template/          → copied into a project by ./install.sh --project
+├── CLAUDE.md              project description template
+└── .claude/settings.json  project permissions shared by the team
+install.sh                 installer
+mcp.sh                     MCP servers (called by install.sh)
+docs/                      README image
 ```
 
 > [!NOTE]
-> Встроенное в Claude Code не дублируется: `/code-review`, `/simplify`, `/security-review`, `/init`, `/loop`, субагенты Explore и Plan уже есть из коробки.
+> Built-in Claude Code features are not duplicated: `/code-review`, `/simplify`, `/security-review`, `/init`, `/loop` and the Explore and Plan subagents already ship with it.
 
-## Установка на новую машину
+## Install
 
 ```bash
-# 1. Claude Code (если ещё нет)
-curl -fsSL https://claude.ai/install.sh | bash     # или: npm i -g @anthropic-ai/claude-code
-# 2. Пресет
-gh auth login                                       # репозиторий приватный
-gh repo clone Mordvin41/claude-preset ~/claude-preset
+# 1. Claude Code (if you don't have it yet)
+curl -fsSL https://claude.ai/install.sh | bash     # or: npm i -g @anthropic-ai/claude-code
+# 2. The preset
+git clone https://github.com/Mordvin41/claude-preset.git ~/claude-preset
 cd ~/claude-preset && ./install.sh
 ```
 
-Нужны `git` и `python3` (для playwright MCP — ещё Node.js с `npx`). Установщик:
-- делает симлинки из `~/.claude` на файлы репозитория (твои собственные агенты/скиллы с другими именами не трогаются);
-- объединяет `settings.json`: списки — объединение, твои уже заданные значения (тема, модель и т.п.) сохраняются;
-- всё, что перезаписывает, кладёт в `~/.claude/backups/preset-<дата>/`;
-- добавляет MCP-серверы (см. ниже).
+Requires `git` and `python3` (the playwright MCP also needs Node.js with `npx`). The installer:
+- symlinks files from the repo into `~/.claude` (your own agents and skills with other names are left alone);
+- merges `settings.json`: lists are combined, values you already set (theme, model and so on) are kept;
+- backs up the files it replaces to `~/.claude/backups/preset-<date>/`;
+- adds the MCP servers (see below).
 
-**Обновление** на всех машинах: `cd ~/claude-preset && git pull` (если менялся `settings.json` — ещё раз `./install.sh`).
-**Удаление**: `./install.sh --uninstall`.
+**Update**: `cd ~/claude-preset && git pull` (run `./install.sh` again if `settings.json` changed).<br>
+**Uninstall**: `./install.sh --uninstall` removes the symlinks. `settings.json` and MCP servers stay; restore or remove those by hand.
 
-## Статус-строка
+> [!TIP]
+> Files are symlinked, so `git pull` changes your live setup immediately. Fork the repo if you want to control what lands on your machine.
 
-Обычный цветной текст, специальные шрифты не нужны.
+## Status line
 
-| Блок | Что показывает |
+Plain coloured text, no special fonts needed.
+
+| Block | What it shows |
 |---|---|
-| `MY-PROJECT` | папка проекта |
-| `main*` | активная ветка git; `*` — есть незакоммиченные изменения; без ветки (detached HEAD) — хеш коммита |
-| `Opus 5.5 ●●●○○ high` | модель и уровень effort |
-| `ctx 34%` | заполненность контекста |
-| `5h ━━━ 42% · 2h51m` | пятичасовой лимит и время до сброса |
-| `7d ━━━ 18% · 4d6h` | недельный лимит и время до сброса |
-| `1.2M this week` | токены input + output без кэша на этой машине с начала недельного лимита |
+| `MY-PROJECT` | project folder |
+| `main*` | active git branch; `*` means uncommitted changes; a commit hash when HEAD is detached |
+| `Opus 5.5 ●●●○○ high` | model and effort level |
+| `ctx 34%` | how full the context is |
+| `5h ━━━ 42% · 2h51m` | five-hour limit and time until reset |
+| `7d ━━━ 18% · 4d6h` | weekly limit and time until reset |
+| `1.2M this week` | input + output tokens, excluding cache, on this machine since the weekly limit started |
 
-Проценты зелёные, с 60% — жёлтые, с 80% — красные. Лимиты есть только у подписки и появляются после первого ответа. Строка подстраивается под ширину окна: в узком сжимаются полоски, отступы, название ветки и effort, а если места всё равно мало — блоки переносятся на следующую строку. Ни один блок не пропадает.
+Percentages are green, yellow from 60% and red from 80%. Limits exist only on a subscription and appear after the first reply. The line adapts to the window width: bars, spacing, branch name and effort shrink first, then blocks wrap to the next line. No block ever disappears.
 
-## Подключение к проекту
+## Add to a project
 
 ```bash
 cd ~/code/my-project
 ~/claude-preset/install.sh --project
 claude
-> заполни CLAUDE.md по этому проекту      # или /init
+> fill in CLAUDE.md for this project      # or /init
 ```
 
-Создаёт `CLAUDE.md` и `.claude/settings.json` (существующие не перезаписывает) и добавляет в `.gitignore` личные файлы. `CLAUDE.md` и `.claude/` коммить в репозиторий проекта — это общие правила для всех, кто работает с Claude в проекте.
+Creates `CLAUDE.md` and `.claude/settings.json` (existing ones are not overwritten) and adds personal files to `.gitignore`. Commit `CLAUDE.md` and `.claude/` to the project: they are shared rules for everyone who uses Claude there.
 
-Где что живёт:
+What lives where:
 
-| Файл | Область | В git проекта? |
+| File | Scope | In the project's git? |
 |---|---|---|
-| `~/.claude/CLAUDE.md`, `~/.claude/settings.json` | все проекты, только ты | нет (этот репозиторий) |
-| `<проект>/CLAUDE.md`, `<проект>/.claude/settings.json` | проект, вся команда | да |
-| `<проект>/CLAUDE.local.md`, `.claude/settings.local.json` | проект, только ты | нет |
-| `<проект>/.claude/agents/`, `.claude/skills/` | агенты/скиллы только этого проекта | да |
+| `~/.claude/CLAUDE.md`, `~/.claude/settings.json` | all projects, only you | no (this repo) |
+| `<project>/CLAUDE.md`, `<project>/.claude/settings.json` | the project, whole team | yes |
+| `<project>/CLAUDE.local.md`, `.claude/settings.local.json` | the project, only you | no |
+| `<project>/.claude/agents/`, `.claude/skills/` | agents and skills for this project only | yes |
 
 ## MCP
 
-| Сервер | Что даёт | Как вызвать |
+| Server | What it gives you | How to use it |
 |---|---|---|
-| **context7** | свежая документация любых библиотек/фреймворков — меньше кода под устаревший API | само по правилу в CLAUDE.md, или «use context7» в запросе |
-| **playwright** | реальный браузер: открыть страницу, кликать, заполнять формы, скриншоты, проверить свой фронт | «открой localhost:3000 через playwright и проверь форму логина» |
+| **context7** | current docs for libraries and frameworks, so less code against outdated APIs | automatic through a rule in CLAUDE.md, or say "use context7" |
+| **playwright** | a real browser: open pages, click, fill in forms, take screenshots, check your frontend | "open localhost:3000 with playwright and check the login form" |
 
-- Ставятся в user scope (для всех проектов) через `./mcp.sh` (его же вызывает `install.sh`; отдельно — `./install.sh --mcp`). Playwright пропускается, если нет `npx`.
-- Ключ context7 не обязателен; для больших лимитов: `CONTEXT7_API_KEY=... ./mcp.sh` (ключ хранится только локально в `~/.claude.json`, в репозиторий не попадает).
-- Коннекторы claude.ai (Gmail, Drive, Slack, Notion, Linear, Figma...) подтягиваются из аккаунта автоматически после логина — в пресет их класть не нужно. Авторизовать нужные: `/mcp` → выбрать сервер.
-- MCP только для одного проекта: `claude mcp add -s project <имя> ...` — создаст `.mcp.json` в корне, его коммитят, и у всей команды будет этот сервер.
-- Управление: `/mcp` внутри сессии (статус, авторизация, список инструментов), `claude mcp list`, `claude mcp remove <имя> -s user`.
-- Не ставь MCP «на всякий случай»: инструменты каждого сервера занимают контекст. Для GitHub достаточно `gh` CLI, для файлов и веба — встроенных инструментов.
+- Installed at user scope (all projects) by `./mcp.sh`, which `install.sh` calls; to run it alone, use `./install.sh --mcp`. Playwright is skipped without `npx`.
+- A context7 key is optional and gives higher limits: `CONTEXT7_API_KEY=... ./mcp.sh`. It is stored only locally in `~/.claude.json`, never in the repo.
+- claude.ai connectors (Gmail, Drive, Slack, Notion, Linear, Figma...) come from your account after login. Authorize them with `/mcp` → pick a server.
+- For a single project: `claude mcp add -s project <name> ...` creates `.mcp.json` in the project root. Commit it, and the whole team gets the server.
+- Manage: `/mcp` inside a session, `claude mcp list`, `claude mcp remove <name> -s user`.
+- Don't add MCP servers "just in case": their tools take up context. For GitHub the `gh` CLI is enough; for files and the web, the built-in tools are.
 
-## Права доступа
+## Permissions
 
-| Что | Поведение |
+| What | Behaviour |
 |---|---|
-| Чтение: ls, cat, grep, find, git status/diff/log, gh pr/issue view ... | без вопросов |
-| `git add / commit / push`, создание веток | без вопросов, Claude решает сам |
-| Любые другие команды и правки файлов | спрашивает тебя (стандартное поведение) |
-| `push --force*`, `reset --hard`, `clean -f`, `branch -D`, `stash drop`, `rm -rf /~.`, `find -delete/-exec`, `curl \| sh` | всегда спрашивает с пометкой ⚠ — даже если в правах разрешено (хук) |
-| `.env`, `*.pem`, `*.key`, `~/.ssh`, `~/.aws` — через Read/Edit или любую shell-команду | спрашивает с пометкой 🔑; по правилам CLAUDE.md Claude вообще не лезет туда без твоей отдельной просьбы |
-
-> [!TIP]
-> Чтобы Claude прочитал секрет: прямо попроси («прочитай .env и проверь DATABASE_URL») и подтверди запрос 🔑.
+| Reading: ls, cat, grep, find, git status/diff/log, gh pr/issue view, web pages... | no prompt |
+| `git add / commit / push`, creating branches | no prompt, Claude decides |
+| Other commands and file edits | standard Claude Code behaviour: asks you |
+| `push --force*`, `reset --hard`, `clean -f`, `branch -D`, `stash drop`, `rm -rf` on `/ ~ . ..`, `find -delete/-exec`, `curl \| sh` | asks with a ⚠, even if permissions allow it (hook) |
+| `.env`, `*.pem`, `*.key`, `~/.ssh`, `~/.aws` through Read or a shell command | asks with a 🔑; CLAUDE.md also tells Claude to stay out unless you ask |
 
 > [!WARNING]
-> Режим без вопросов на одну сессию — только в песочнице/VM: `claude --dangerously-skip-permissions`.
+> `guard-bash.py` matches known patterns in the command text. It catches accidents, but it is **not a sandbox** and can be bypassed. Use a container or VM for untrusted code, and for `claude --dangerously-skip-permissions`.
 
-## Как этим пользоваться эффективно
+> [!TIP]
+> To let Claude read a secret, ask for it directly ("read .env and check DATABASE_URL") and confirm the 🔑 prompt.
 
-**Рабочий цикл для задачи**
-1. Большая или рискованная задача → `/plan <что сделать>` (или `Shift+Tab` до plan mode). Проверь PLAN.md, поправь, скажи «го».
-2. Реализация → обычным текстом, или `/tdd <задача>`, если хочешь через тесты.
-3. Проверка → `попроси code-reviewer проверить изменения` или встроенный `/code-review`; для чистки — `/simplify`.
-4. Коммиты и пуш Claude делает сам по ходу работы (или явно: `/commit`, `/commit без пуша`).
+## Getting the most out of it
 
-**Субагенты** работают в своём контексте и возвращают только вывод — основной контекст не засоряется. Вызов просто словами: «используй debugger: падает `pytest tests/test_api.py`», «запусти security-auditor по src/auth». Список и создание своих — `/agents`.
+**A working loop for a task**
+1. Big or risky task → `/plan <what to do>` (or `Shift+Tab` to plan mode). Check PLAN.md, fix it, say "go".
+2. Implementation → plain words, or `/tdd <task>` to go through tests.
+3. Review → "ask code-reviewer to check the changes" or the built-in `/code-review`; `/simplify` for cleanup.
+4. Claude commits and pushes along the way (or explicitly: `/commit`, `/commit without push`).
 
-**Контекст** — главный ресурс. Следи за `ctx %` в статус-строке:
-- новая несвязанная задача → `/clear`;
-- длинная сессия → `/compact` (можно с указанием: `/compact оставь только решения по API`);
-- ctx > 70% или конец дня → `/handoff`, затем `/clear` и «продолжи по HANDOFF.md».
-- `claude -c` — продолжить последнюю сессию, `claude -r` — выбрать из списка.
+**Subagents** work in their own context and return only the conclusion, so your main context stays clean. Just ask: "use debugger: `pytest tests/test_api.py` fails", "run security-auditor on src/auth". List and create them with `/agents`.
 
-**Полезные клавиши и команды**
-- `Shift+Tab` — режимы: обычный → auto-accept правок → plan mode.
-- `Esc` — прервать; `Esc Esc` — откатиться к предыдущему сообщению (и к коду на тот момент).
-- `!команда` — выполнить shell-команду, вывод попадёт в контекст.
-- `@путь/к/файлу` — прикрепить файл к сообщению.
-- `/memory` — открыть CLAUDE.md для правки; или просто «запомни в CLAUDE.md: ...».
-- `/rewind` — откатить разговор и/или код к прошлой точке.
-- `/model` — сменить модель, `/config` — настройки, `/permissions` — права, `/hooks` — хуки, `/cost` — расход, `/doctor` — диагностика.
-- `/fewer-permission-prompts` — Claude сам предложит разрешения по твоей истории.
-- Картинки/скриншоты — перетащить в терминал или `Ctrl+V`.
+**Context** is the main resource. Watch `ctx %` in the status line:
+- new unrelated task → `/clear`;
+- long session → `/compact` (with a hint if you like: `/compact keep only the API decisions`);
+- ctx > 70% or end of the day → `/handoff`, then `/clear` and "continue from HANDOFF.md";
+- `claude -c` continues the last session, `claude -r` lets you pick one.
 
-## Настройка под себя
+**Handy keys and commands**
+- `Shift+Tab`: switch between permission modes, including auto-accept edits and plan mode.
+- `Esc`: interrupt; `Esc Esc`: go back to an earlier message.
+- `!command`: run a shell command and put its output into the context.
+- `@path/to/file`: attach a file.
+- `/memory`: edit CLAUDE.md, or just say "remember in CLAUDE.md: ...".
+- `/rewind`: roll back the conversation, the code or both.
+- `/model`, `/config`, `/permissions`, `/hooks`, `/cost`, `/doctor`: model, settings, permissions, hooks, spending, diagnostics.
+- `/fewer-permission-prompts`: Claude suggests permissions based on your history.
+- Images and screenshots: drag into the terminal or press `Ctrl+V`.
 
-- **Правила**: `global/CLAUDE.md` (например, язык ответов). Держи его коротким — каждая строка тратит контекст в каждой сессии.
-- **Advisor**: `global/settings.json` → `advisorModel`. Уже выбранный на машине advisor установщик не меняет — там `/advisor`.
-- **Права**: `global/settings.json` → `permissions.allow` / `ask` / `deny`. Правило `Bash(npm test:*)` разрешает команду с любыми аргументами.
-- **Свой скилл**: `global/skills/<имя>/SKILL.md` с frontmatter `name` + `description` (по description Claude решает, когда его использовать; `disable-model-invocation: true` — только ручной вызов через `/имя`). `$ARGUMENTS` — текст после команды. После добавления — `./install.sh`.
-- **Свой агент**: `global/agents/<имя>.md` с frontmatter `name`, `description`, `tools`, `model`.
-- **Свой MCP для всех проектов**: допиши строку `add <имя> ...` в `mcp.sh`.
-- **Хук-защита**: добавь паттерн в `DANGER` (или в `SECRETS`) в `global/hooks/guard-bash.py`.
+## Customize
 
-Изменил → `git commit && git push` → на других машинах `git pull`.
+- **Rules**: `global/CLAUDE.md` (the reply language, for example). Keep it short: every line costs context in every session.
+- **Advisor**: `global/settings.json` → `advisorModel`. The installer keeps an advisor you already chose; change that one with `/advisor`.
+- **Permissions**: `global/settings.json` → `permissions.allow` / `ask` / `deny`. `Bash(npm test:*)` allows the command with any arguments.
+- **Your own skill**: `global/skills/<name>/SKILL.md` with `name` and `description` in the frontmatter (Claude uses the description to decide when to apply it; `disable-model-invocation: true` makes it manual only). `$ARGUMENTS` is the text after the command. Then run `./install.sh`.
+- **Your own agent**: `global/agents/<name>.md` with `name`, `description`, `tools`, `model` in the frontmatter. Then run `./install.sh`.
+- **Your own MCP for all projects**: add an `add <name> ...` line to `mcp.sh`.
+- **Guard hook**: add a pattern to `DANGER` or `SECRETS` in `global/hooks/guard-bash.py`.
+
+## Contributors
+
+- [@Mordvin41](https://github.com/Mordvin41): author, ideas, final say
+- [Claude](https://claude.com/claude-code): code, docs, no weekends
+
+Issues and pull requests are welcome.
+
+## License
+
+[The "Works On My Machine, Bro" License](LICENSE): do whatever you want, keep the license file, no warranty.
